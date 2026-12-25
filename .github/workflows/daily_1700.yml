@@ -1,0 +1,62 @@
+name: Daily 17:00 Radar-CV Update
+
+on:
+  schedule:
+    # 14:00 UTC = 17:00 Europe/Kyiv (літній час, EEST UTC+3)
+    - cron: '0 14 * * *'
+    # 15:00 UTC = 17:00 Europe/Kyiv (зимовий час, EET UTC+2)
+    - cron: '0 15 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: radar-cv-daily
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  update-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Перевірка точного часу 17:00 за Києвом
+        id: tz_gate
+        run: |
+          KYIV_HOUR="$(TZ=Europe/Kyiv date +%H)"
+          echo "kyiv_hour=${KYIV_HOUR}"
+          if [[ "${{ github.event_name }}" == "schedule" && "${KYIV_HOUR}" != "17" ]]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Зараз ${KYIV_HOUR}:00 за Києвом — пропускаємо."
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Завантажити репозиторій
+        if: steps.tz_gate.outputs.run == 'true'
+        uses: actions/checkout@v4
+
+      - name: Налаштувати Python 3.12
+        if: steps.tz_gate.outputs.run == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Оновити публічний зріз data/latest.json та архів data/history/
+        if: steps.tz_gate.outputs.run == 'true'
+        run: |
+          python3 scripts/update_daily.py --data-dir data --hours 26 --max-pages 45 --max-details 140 --keep-days 90
+
+      - name: Зберегти зміни (GitHub Pages оновиться автоматично)
+        if: steps.tz_gate.outputs.run == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [[ -n "$(git status --porcelain data/)" ]]; then
+            git add data/
+            git commit -m "chore: daily 17:00 Prozorro snapshot $(TZ=Europe/Kyiv date +%Y-%m-%d)"
+            git push
+          else
+            echo "Змін у data/ немає."
+          fi

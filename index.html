@@ -320,11 +320,26 @@
       </div>
 
       <div class="card">
-        <h3>⚙️ Керування даними</h3>
-        <div class="act-grid" style="margin-bottom:0;">
-          <button id="btnUnhide" class="btn btn-ghost">👁 Показати сховані (<span id="hidCnt">0</span>)</button>
-          <button id="btnBackupAll" class="btn btn-ghost">💾 Бекап контролю</button>
+        <h3>📅 Архів щоденних зрізів (17:00)</h3>
+        <div class="search-row" style="margin-bottom:6px;">
+          <select id="archiveSel" style="flex:1;font-size:14px;"><option value="latest">Сьогоднішній зріз (latest)</option></select>
+          <button id="btnLoadArchive" class="btn btn-primary" style="width:110px;flex-shrink:0;">Відкрити</button>
         </div>
+        <div style="font-size:11.5px;color:var(--muted);">Перемикання дати <strong>ніколи не видаляє</strong> ваш список «⭐ На контролі».</div>
+      </div>
+
+      <div class="card">
+        <h3>🛡️ Постійне збереження «На контролі»</h3>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 8px;">
+          Список контролю дублюється одночасно у <strong>localStorage + IndexedDB</strong> із постійним сховищем iPhone — під час оновлень о 17:00 жодна закупівля не зникає.
+        </p>
+        <input id="mergeWatchFile" type="file" accept=".json,.txt" class="hid" />
+        <div class="act-grid" style="margin-bottom:0;">
+          <button id="btnMergeWatch" class="btn btn-accent">➕ Додати контроль з файлу</button>
+          <button id="btnBackupAll" class="btn btn-ghost">💾 Бекап контролю</button>
+          <button id="btnUnhide" class="btn btn-ghost" style="grid-column:1 / -1;">👁 Показати сховані (<span id="hidCnt">0</span>)</button>
+        </div>
+        <div id="persistMeta" class="note-box"></div>
       </div>
 
       <div class="card">
@@ -399,6 +414,74 @@
   }
   function saveJSON(key, val) {
     try { localStorage.setItem(key, JSON.stringify(val)); } catch { toast('Нестача місця у пам’яті браузера'); }
+  }
+
+  // Dual persistence: localStorage + IndexedDB mirror (protects watchlist on iOS Safari)
+  let idbHandle = null;
+  function openKVDB() {
+    return new Promise((res) => {
+      if (!window.indexedDB) return res(null);
+      const req = indexedDB.open('RadarCVDB_v1', 1);
+      req.onupgradeneeded = (e) => {
+        const d = e.target.result;
+        if (!d.objectStoreNames.contains('kv')) d.createObjectStore('kv');
+      };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => res(null);
+    });
+  }
+  function idbGetKV(key) {
+    return new Promise((res) => {
+      if (!idbHandle) return res(null);
+      try {
+        const r = idbHandle.transaction('kv', 'readonly').objectStore('kv').get(key);
+        r.onsuccess = () => res(r.result ?? null);
+        r.onerror = () => res(null);
+      } catch { res(null); }
+    });
+  }
+  function idbPutKV(key, val) {
+    return new Promise((res) => {
+      if (!idbHandle) return res();
+      try {
+        const tx = idbHandle.transaction('kv', 'readwrite');
+        tx.objectStore('kv').put(val, key);
+        tx.oncomplete = () => res();
+        tx.onerror = () => res();
+      } catch { res(); }
+    });
+  }
+  function persistWatch() { saveJSON(LS_WATCH, watchMap); idbPutKV(LS_WATCH, watchMap); }
+  function persistNotes() { saveJSON(LS_NOTES, notesMap); idbPutKV(LS_NOTES, notesMap); }
+  function persistHide()  { const a = Array.from(hiddenSet); saveJSON(LS_HIDE, a); idbPutKV(LS_HIDE, a); }
+
+  function mergeFreshIntoWatch(freshItems) {
+    // Never removes watched items; only refreshes status/amounts/changes/complaints if seen in today's feed
+    let touched = 0;
+    const byId = new Map((freshItems || []).map((x) => [x.id, x]));
+    for (const tid of Object.keys(watchMap)) {
+      const f = byId.get(tid);
+      if (!f) continue;
+      const old = watchMap[tid];
+      watchMap[tid] = {
+        ...old,
+        stage: f.stage || old.stage,
+        contract: f.contract || old.contract,
+        award: f.award || old.award,
+        changes: Math.max(Number(old.changes || 0), Number(f.changes || 0)),
+        complaints: Math.max(Number(old.complaints || 0), Number(f.complaints || 0)),
+        winner: f.winner || old.winner,
+        winnerId: f.winnerId || old.winnerId,
+        lastSeenDate: dataset.date || old.lastSeenDate || '',
+        latestNum: f.num || old.latestNum,
+        // Preserve savedAt, reportDate, origNum!
+        savedAt: old.savedAt,
+        reportDate: old.reportDate || dataset.date || '',
+        origNum: old.origNum ?? old.num,
+      };
+      touched++;
+    }
+    if (touched > 0) persistWatch();
   }
   function toast(msg, ms = 2400) {
     const t = $('toast'); t.textContent = msg; t.classList.remove('hid');
@@ -496,12 +579,16 @@
     const nObj = notesMap[it.id];
     const hasNote = nObj && ((nObj.text || '').trim() || (nObj.tags || []).length);
 
+    const isArchive = isWatchView && it.reportDate && it.reportDate !== dataset.date;
+    const origNumLbl = isWatchView && (it.origNum || it.num) ? `№${it.origNum || it.num}` : `№${it.num || '—'}`;
+
     return `
       <div class="t-card ${pc} ${watched ? 'watched' : ''}" data-tid="${esc(it.id)}">
         <div class="t-top">
-          <span class="t-num">№${it.num || '—'}</span>
+          <span class="t-num">${origNumLbl}</span>
           <span class="badge ${bc}">${esc(it.prio || 'БАЗОВИЙ')}</span>
-          ${it.flag ? `<span class="badge b-tag">${esc(it.flag)}</span>` : ''}
+          ${isWatchView && it.reportDate ? `<span class="badge b-tag">📅 ${esc(it.reportDate)}${isArchive ? ' (збережено)' : ''}</span>` : ''}
+          ${!isWatchView && it.flag ? `<span class="badge b-tag">${esc(it.flag)}</span>` : ''}
           ${Number(it.sharedCount || 0) > 0 || (it.sharedContacts && it.sharedContacts.length) ? '<span class="badge b-crit">⚠ Контакти</span>' : ''}
           ${hasNote ? '<span class="badge b-med">📝 Нотатка</span>' : ''}
           <span class="b-score">бал ${it.score || 0}</span>
@@ -517,7 +604,7 @@
         <div class="t-actions">
           <button class="btn btn-star ${watched ? 'on' : ''}" data-act="watch">${watched ? '⭐ На контролі' : '☆ На контроль'}</button>
           <button class="btn btn-ghost" data-act="open">Деталі</button>
-          ${!isWatchView ? `<button class="btn btn-ghost" data-act="hide" title="Сховати">✕</button>` : `<button class="btn btn-danger" data-act="watch" title="Прибрати">🗑</button>`}
+          ${!isWatchView ? `<button class="btn btn-ghost" data-act="hide" title="Сховати">✕</button>` : `<button class="btn btn-danger" data-act="unwatch" title="Прибрати">🗑</button>`}
         </div>
       </div>
     `;
@@ -529,11 +616,12 @@
       const it = (dataset.items || []).find((x) => x.id === tid) || watchMap[tid];
       if (!it) return;
       card.querySelectorAll('[data-act="open"]').forEach((el) => el.addEventListener('click', () => openDetail(it)));
-      card.querySelectorAll('[data-act="watch"]').forEach((el) => el.addEventListener('click', () => toggleWatch(it)));
+      card.querySelectorAll('[data-act="watch"]').forEach((el) => el.addEventListener('click', () => toggleWatch(it, false)));
+      card.querySelectorAll('[data-act="unwatch"]').forEach((el) => el.addEventListener('click', () => toggleWatch(it, true)));
       const hb = card.querySelector('[data-act="hide"]');
       if (hb) hb.addEventListener('click', () => {
         hiddenSet.add(tid);
-        saveJSON(LS_HIDE, Array.from(hiddenSet));
+        persistHide();
         updateStats();
         renderFeed();
         toast('Приховано (можна повернути у «Імпорт»)');
@@ -552,6 +640,8 @@
     $('kSum').textContent = fmtMln(totSum);
     $('hdrSub').textContent = `Зріз ${dataset.date || '—'} · ${items.length} закупівель · 17:00`;
     $('hidCnt').textContent = hiddenSet.size;
+    const pm = $('persistMeta');
+    if (pm) pm.innerHTML = `<strong>У постійному контролі:</strong> ${wArr.length} закупівель · <strong>Нотаток:</strong> ${Object.keys(notesMap).length}<br/><strong>Сховище:</strong> localStorage + IndexedDB${idbHandle ? ' ✓' : ' (недоступно)'}`;
 
     const badge = $('wBadge');
     if (wArr.length > 0) { badge.textContent = wArr.length; badge.classList.remove('hid'); }
@@ -571,7 +661,7 @@
   }
 
   function renderWatch() {
-    const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+    const arr = Object.values(watchMap).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || '') || (a.origNum || a.num || 9999) - (b.origNum || b.num || 9999));
     const sum = arr.reduce((s, x) => s + itemAmount(x), 0);
     $('wCount').textContent = arr.length;
     $('wSum').textContent = fmtUAH(sum);
@@ -585,15 +675,21 @@
     wireCards(list);
   }
 
-  function toggleWatch(it) {
+  function toggleWatch(it, askConfirm = false) {
     if (watchMap[it.id]) {
+      if (askConfirm && !confirm(`Прибрати закупівлю ${it.id} зі списку «На контролі»?`)) return;
       delete watchMap[it.id];
-      toast(`Прибрано №${it.num || ''} з контролю`);
+      toast(`Прибрано №${it.origNum || it.num || ''} з контролю`);
     } else {
-      watchMap[it.id] = { ...it, savedAt: new Date().toISOString(), reportDate: dataset.date || '' };
-      toast(`⭐ Додано №${it.num || ''} на контроль`);
+      watchMap[it.id] = {
+        ...it,
+        origNum: it.num || null,
+        reportDate: dataset.date || '',
+        savedAt: new Date().toISOString(),
+      };
+      toast(`⭐ Закріплено на контролі (${it.id})`);
     }
-    saveJSON(LS_WATCH, watchMap);
+    persistWatch();
     updateStats();
     if (activeTab === 'Feed') renderFeed();
     if (activeTab === 'Watch') renderWatch();
@@ -675,14 +771,14 @@
     });
     $('mSave').onclick = () => {
       notesMap[it.id] = { text: $('mNote').value.trim(), tags: Array.from(selTags) };
-      saveJSON(LS_NOTES, notesMap);
+      persistNotes();
       toast('✓ Нотатку збережено');
       $('modalBg').classList.add('hid');
       if (activeTab === 'Feed') renderFeed();
       if (activeTab === 'Watch') renderWatch();
     };
     $('mWatch').onclick = () => {
-      toggleWatch(it);
+      toggleWatch(it, true);
       $('modalBg').classList.add('hid');
     };
   }
@@ -762,17 +858,31 @@
     throw new Error('Невідомий формат файлу');
   }
 
-  async function fetchLatestSnapshot(notify = false) {
+  async function loadArchiveDates() {
     try {
-      const resp = await fetch(`./data/latest.json?t=${Date.now()}`, { cache: 'no-store' });
+      const r = await fetch(`./data/dates.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!r.ok) return;
+      const d = await r.json();
+      const sel = $('archiveSel');
+      if (!sel || !Array.isArray(d.dates)) return;
+      sel.innerHTML = `<option value="latest">Останній зріз (${esc(dataset.date || 'latest')})</option>` +
+        d.dates.map((x) => `<option value="${esc(x.file)}">${esc(x.date)} (${x.total} закуп.)</option>`).join('');
+    } catch {}
+  }
+
+  async function fetchSnapshotPath(relPath, label, notify = false) {
+    try {
+      const resp = await fetch(`./${relPath}?t=${Date.now()}`, { cache: 'no-store' });
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const obj = await resp.json();
       if (obj && Array.isArray(obj.items)) {
         dataset = obj;
         saveJSON(LS_DATA, obj);
+        // CRITICAL: keep all watched items forever; only update status/amounts if matched
+        mergeFreshIntoWatch(obj.items);
         updateStats();
         renderFeed();
-        updateImportMeta('Оновлено зі знімка GitHub Pages');
+        updateImportMeta(label);
         if (notify) toast(`✓ Завантажено ${obj.items.length} закупівель (${obj.date})`);
         return true;
       }
@@ -780,6 +890,12 @@
       if (notify) toast('Не вдалося завантажити знімок (працюю офлайн)');
     }
     return false;
+  }
+
+  async function fetchLatestSnapshot(notify = false) {
+    const ok = await fetchSnapshotPath('data/latest.json', 'Автооновлення GitHub Pages (17:00)', notify);
+    loadArchiveDates();
+    return ok;
   }
 
   function updateImportMeta(srcLabel) {
@@ -797,6 +913,57 @@
     window.scrollTo({ top: 0 });
   }
 
+  function mergeWatchFromObject(raw) {
+    let added = 0;
+    const upsert = (it) => {
+      const tid = it.id || it.tenderID || '';
+      if (!tid) return;
+      if (watchMap[tid]) return; // Never overwrite existing watched item or notes
+      watchMap[tid] = {
+        id: tid,
+        num: it.num || it.origNum || null,
+        origNum: it.origNum || it.num || null,
+        title: it.title || tid,
+        buyer: it.buyer || '',
+        edrpou: String(it.edrpou || it.payer_edrpou || ''),
+        winner: it.winner || '',
+        winnerId: String(it.winnerId || it.recipient_edrpou || ''),
+        exp: Number(it.exp || it.amount || 0),
+        award: Number(it.award || 0),
+        contract: Number(it.contract || it.amount || 0),
+        prio: it.prio || it.priority || 'БАЗОВИЙ',
+        score: Number(it.score || 6),
+        reasons: Array.isArray(it.reasons) ? it.reasons : [],
+        sectors: it.sectors || [],
+        participants: Array.isArray(it.participants) ? it.participants : [],
+        url: it.url || prozorroUrl(tid),
+        reportDate: it.reportDate || (it.added_at ? String(it.added_at).slice(0, 10) : dataset.date || ''),
+        savedAt: it.savedAt || it.added_at || new Date().toISOString(),
+      };
+      added++;
+    };
+    if (raw.watchMap && typeof raw.watchMap === 'object') {
+      Object.values(raw.watchMap).forEach(upsert);
+    }
+    if (raw.tenders && typeof raw.tenders === 'object') {
+      // Telegram bot control_list.json format!
+      Object.values(raw.tenders).forEach(upsert);
+    }
+    if (Array.isArray(raw.watchlist)) {
+      raw.watchlist.forEach(upsert);
+    }
+    if (raw.notesMap && typeof raw.notesMap === 'object') {
+      for (const [k, v] of Object.entries(raw.notesMap)) if (!notesMap[k]) notesMap[k] = v;
+      persistNotes();
+    }
+    if (raw.notes && typeof raw.notes === 'object') {
+      for (const [k, v] of Object.entries(raw.notes)) if (!notesMap[k]) notesMap[k] = v;
+      persistNotes();
+    }
+    if (added > 0) persistWatch();
+    return added;
+  }
+
   function initEvents() {
     document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
     $('modalBg').addEventListener('click', (e) => { if (e.target === $('modalBg')) $('modalBg').classList.add('hid'); });
@@ -808,19 +975,34 @@
     $('qSort').addEventListener('change', renderFeed);
 
     $('btnBotNums').addEventListener('click', async () => {
-      const nums = Object.values(watchMap).map((x) => x.num).filter(Boolean).sort((a, b) => a - b);
-      if (!nums.length) return toast('Список контролю порожній');
-      const s = nums.join(', ');
-      await copy(s);
-      toast(`✓ Скопійовано: ${s} — вставте в Telegram-бот`);
+      const allW = Object.values(watchMap);
+      if (!allW.length) return toast('Список контролю порожній');
+      const curById = new Map((dataset.items || []).map((x) => [x.id, x]));
+      const todayNums = [];
+      const oldIds = [];
+      for (const it of allW) {
+        if (curById.has(it.id)) todayNums.push(curById.get(it.id).num);
+        else oldIds.push(it.id);
+      }
+      todayNums.sort((a, b) => a - b);
+      if (todayNums.length) {
+        const s = todayNums.join(', ');
+        await copy(s);
+        toast(oldIds.length
+          ? `Скопійовано поточні №: ${s} (ще ${oldIds.length} зі старих днів — лишаються на контролі)`
+          : `✓ Скопійовано: ${s} — вставте в Telegram-бот`, 3800);
+      } else {
+        await copy(oldIds.join('\n'));
+        toast(`Скопійовано ${oldIds.length} код(ів) UA-... зі старих днів`, 3200);
+      }
     });
     $('btnCopyTask').addEventListener('click', async () => {
-      const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+      const arr = Object.values(watchMap).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
       if (!arr.length) return toast('Список контролю порожній');
-      const lines = [`Проаналізуй поглиблено обрані закупівлі зі зведення (${dataset.date}):`, ''];
+      const lines = [`Проаналізуй поглиблено мій постійний список контролю (${arr.length} закуп.):`, ''];
       arr.forEach((it, i) => {
         const n = notesMap[it.id];
-        lines.push(`${i + 1}. [№${it.num || '—'}] ${it.id} — ${it.title}`);
+        lines.push(`${i + 1}. [${it.reportDate || dataset.date} · №${it.origNum || it.num || '—'}] ${it.id} — ${it.title}`);
         lines.push(`   Замовник: ${it.buyer} (${it.edrpou}) | Переможець: ${it.winner || '—'} (${it.winnerId || '—'})`);
         lines.push(`   Сума: ${fmtUAH(itemAmount(it))} | Пріоритет: ${it.prio} (бал ${it.score || 0})`);
         if ((it.reasons || []).length) lines.push(`   Ризики: ${it.reasons.join('; ')}`);
@@ -831,26 +1013,27 @@
       toast('✓ Завдання для чату скопійовано!');
     });
     $('btnExpCsv').addEventListener('click', () => {
-      const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+      const arr = Object.values(watchMap).sort((a, b) => (b.savedAt || '').localeCompare(a.savedAt || ''));
       if (!arr.length) return toast('Список контролю порожній');
       const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const rows = [['№', 'ID Prozorro', 'Пріоритет', 'Бал', 'Замовник', 'ЄДРПОУ', 'Переможець', 'Код переможця', 'Сума грн', 'Знижка %', 'Предмет', 'Причини ризику', 'Нотатка', 'URL'].map(cell).join(';')];
+      const rows = [['Дата зрізу', '№', 'ID Prozorro', 'Пріоритет', 'Бал', 'Замовник', 'ЄДРПОУ', 'Переможець', 'Код переможця', 'Сума грн', 'Знижка %', 'Предмет', 'Причини ризику', 'Нотатка', 'URL'].map(cell).join(';')];
       arr.forEach((it) => {
         const n = notesMap[it.id] || {};
-        rows.push([it.num, it.id, it.prio, it.score, it.buyer, it.edrpou, it.winner, it.winnerId, itemAmount(it), it.discPct ?? '', it.title, (it.reasons || []).join(' | '), [((n.tags || []).join(', ')), n.text].filter(Boolean).join(' — '), prozorroUrl(it.id)].map(cell).join(';'));
+        rows.push([it.reportDate || '', it.origNum || it.num || '', it.id, it.prio, it.score, it.buyer, it.edrpou, it.winner, it.winnerId, itemAmount(it), it.discPct ?? '', it.title, (it.reasons || []).join(' | '), [((n.tags || []).join(', ')), n.text].filter(Boolean).join(' — '), prozorroUrl(it.id)].map(cell).join(';'));
       });
-      downloadBlob(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' }), `kontrol_zakupivli_${dataset.date}.csv`);
+      downloadBlob(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' }), `kontrol_zakupivli_${new Date().toISOString().slice(0, 10)}.csv`);
       toast('✓ CSV збережено (відкривається в Excel)');
     });
     $('btnExpJson').addEventListener('click', () => {
       const arr = Object.values(watchMap);
       if (!arr.length) return toast('Список контролю порожній');
-      downloadBlob(new Blob([JSON.stringify({ exported_at: new Date().toISOString(), date: dataset.date, watchlist: arr, notes: notesMap }, null, 2)], { type: 'application/json' }), `kontrol_zakupivli_${dataset.date}.json`);
+      downloadBlob(new Blob([JSON.stringify({ exported_at: new Date().toISOString(), date: dataset.date, watchlist: arr, watchMap, notesMap }, null, 2)], { type: 'application/json' }), `kontrol_zakupivli_${new Date().toISOString().slice(0, 10)}.json`);
       toast('✓ JSON збережено');
     });
     $('btnClearWatch').addEventListener('click', () => {
-      if (!confirm('Очистити весь список «На контролі»?')) return;
-      watchMap = {}; saveJSON(LS_WATCH, watchMap); updateStats(); renderWatch(); toast('Список очищено');
+      const ans = prompt('Щоб очистити ВЕСЬ постійний список контролю, введіть слово: ОЧИСТИТИ');
+      if (ans !== 'ОЧИСТИТИ') return toast('Скасовано — список контролю збережено');
+      watchMap = {}; persistWatch(); updateStats(); renderWatch(); toast('Список очищено');
     });
 
     $('btnSpdGo').addEventListener('click', runSpdLookup);
@@ -865,9 +1048,10 @@
         const obj = normalizeImported(txt);
         dataset = obj;
         saveJSON(LS_DATA, obj);
+        mergeFreshIntoWatch(obj.items);
         updateStats();
         updateImportMeta(`Локальний файл: ${f.name}`);
-        toast(`✓ Імпортовано ${obj.items.length} закупівель`);
+        toast(`✓ Імпортовано ${obj.items.length} закупівель (контроль збережено)`);
         switchTab('Feed');
       } catch (err) {
         toast('Помилка читання: ' + (err.message || err));
@@ -875,11 +1059,31 @@
       e.target.value = '';
     });
     $('btnFetchLatest').addEventListener('click', () => fetchLatestSnapshot(true));
+    $('btnLoadArchive').addEventListener('click', () => {
+      const v = $('archiveSel').value;
+      if (!v || v === 'latest') fetchLatestSnapshot(true);
+      else fetchSnapshotPath(v, `Архів за ${v.split('/').pop().replace('.json','')}`, true);
+    });
+    $('btnMergeWatch').addEventListener('click', () => $('mergeWatchFile').click());
+    $('mergeWatchFile').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      try {
+        const raw = JSON.parse(await f.text());
+        const added = mergeWatchFromObject(raw);
+        updateStats();
+        toast(`✓ Додано на контроль: ${added} (наявні не змінено)`);
+        switchTab('Watch');
+      } catch (err) {
+        toast('Помилка файлу контролю: ' + (err.message || err));
+      }
+      e.target.value = '';
+    });
     $('btnUnhide').addEventListener('click', () => {
-      hiddenSet.clear(); saveJSON(LS_HIDE, []); updateStats(); renderFeed(); toast('Усі приховані повернуто');
+      hiddenSet.clear(); persistHide(); updateStats(); renderFeed(); toast('Усі приховані повернуто');
     });
     $('btnBackupAll').addEventListener('click', () => {
-      downloadBlob(new Blob([JSON.stringify({ watchMap, notesMap, hidden: Array.from(hiddenSet) }, null, 2)], { type: 'application/json' }), `radar_cv_backup_${new Date().toISOString().slice(0, 10)}.json`);
+      downloadBlob(new Blob([JSON.stringify({ exported_at: new Date().toISOString(), watchMap, notesMap, hidden: Array.from(hiddenSet) }, null, 2)], { type: 'application/json' }), `radar_cv_backup_${new Date().toISOString().slice(0, 10)}.json`);
       toast('✓ Резервну копію збережено');
     });
   }
@@ -888,9 +1092,28 @@
     const savedTh = localStorage.getItem(LS_THEME);
     applyTheme(savedTh || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
 
-    watchMap = loadJSON(LS_WATCH, {});
-    notesMap = loadJSON(LS_NOTES, {});
-    hiddenSet = new Set(loadJSON(LS_HIDE, []));
+    idbHandle = await openKVDB();
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
+
+    // Union merge from localStorage + IndexedDB so watched items are never lost
+    const lsW = loadJSON(LS_WATCH, {});
+    const idbW = (await idbGetKV(LS_WATCH)) || {};
+    watchMap = { ...idbW, ...lsW };
+    for (const [k, v] of Object.entries(idbW)) {
+      if (!watchMap[k]) watchMap[k] = v;
+    }
+    const lsN = loadJSON(LS_NOTES, {});
+    const idbN = (await idbGetKV(LS_NOTES)) || {};
+    notesMap = { ...idbN, ...lsN };
+    const lsH = loadJSON(LS_HIDE, []);
+    const idbH = (await idbGetKV(LS_HIDE)) || [];
+    hiddenSet = new Set([...(Array.isArray(idbH) ? idbH : []), ...(Array.isArray(lsH) ? lsH : [])]);
+
+    // Ensure both stores are in sync immediately
+    if (Object.keys(watchMap).length) persistWatch();
+    if (Object.keys(notesMap).length) persistNotes();
+    if (hiddenSet.size) persistHide();
+
     const cached = loadJSON(LS_DATA, null);
     if (cached && Array.isArray(cached.items) && cached.items.length) {
       dataset = cached;
@@ -902,7 +1125,7 @@
     updateStats();
     renderFeed();
 
-    // Always try fresh latest.json from GitHub Pages in background
+    // Always try fresh latest.json from GitHub Pages in background (never deletes watchlist)
     fetchLatestSnapshot(false);
 
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

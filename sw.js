@@ -1,4 +1,4 @@
-const CACHE = 'radar-cv-v1';
+const CACHE = 'radar-cv-v2';
 const SHELL = [
   './',
   './index.html',
@@ -19,11 +19,11 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// Network-first for data/latest.json so daily updates arrive immediately; cache-first for app shell
+// Network-first for daily JSON feeds so 17:00 updates arrive immediately; cache-first for app shell
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (url.pathname.includes('latest.json')) {
+  if (url.pathname.includes('latest.json') || url.pathname.includes('dates.json') || url.pathname.includes('/data/history/')) {
     e.respondWith(
       fetch(e.request).then((resp) => {
         const cl = resp.clone();
