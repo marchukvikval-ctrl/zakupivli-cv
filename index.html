@@ -1,0 +1,916 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Радар-CV" />
+  <meta name="theme-color" content="#0D3E44" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <title>Радар-CV — Моніторинг закупівель</title>
+  <style>
+    :root {
+      --bg: #EEF3F4;
+      --surface: #FFFFFF;
+      --surface-2: #F4F8F9;
+      --text: #0B1F23;
+      --muted: #5A7076;
+      --border: #D6E2E5;
+      --primary: #0D3E44;
+      --accent: #059669;
+      --crit: #DC2626;
+      --crit-bg: #FEE2E2;
+      --high: #D97706;
+      --high-bg: #FEF3C7;
+      --med: #2563EB;
+      --med-bg: #DBEAFE;
+      --base: #475569;
+      --base-bg: #E2E8F0;
+      --star: #F59E0B;
+      --shadow: 0 2px 10px rgba(11, 31, 35, 0.06);
+      --radius: 15px;
+    }
+    [data-theme="dark"] {
+      --bg: #081315;
+      --surface: #102124;
+      --surface-2: #162B2F;
+      --text: #EBF5F6;
+      --muted: #8FA9AF;
+      --border: #203A3F;
+      --primary: #0F4E56;
+      --accent: #10B981;
+      --crit: #F87171;
+      --crit-bg: rgba(239, 68, 68, 0.18);
+      --high: #FBBF24;
+      --high-bg: rgba(245, 158, 11, 0.18);
+      --med: #60A5FA;
+      --med-bg: rgba(59, 130, 246, 0.2);
+      --base: #94A3B8;
+      --base-bg: rgba(148, 163, 184, 0.16);
+      --shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      font-size: 14.5px; line-height: 1.38; min-height: 100vh;
+    }
+    .app {
+      max-width: 720px; margin: 0 auto; min-height: 100vh;
+      padding-bottom: calc(82px + env(safe-area-inset-bottom));
+    }
+    header {
+      position: sticky; top: 0; z-index: 25;
+      background: linear-gradient(135deg, #0D3E44 0%, #07262A 100%);
+      color: #fff; padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      display: flex; align-items: center; gap: 10px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.22);
+    }
+    .h-title { flex: 1; min-width: 0; }
+    header h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: 0.2px; }
+    .h-sub { font-size: 11.5px; opacity: 0.84; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .icon-btn {
+      background: rgba(255,255,255,0.14); color: #fff; border: 0;
+      border-radius: 10px; min-width: 36px; height: 36px; font-size: 16px;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    }
+    .icon-btn:active { transform: scale(0.94); }
+    main { padding: 12px; }
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-bottom: 10px;
+    }
+    .kpi {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 8px 6px; text-align: center; box-shadow: var(--shadow);
+    }
+    .kpi-v { font-size: 16.5px; font-weight: 800; color: var(--primary); }
+    [data-theme="dark"] .kpi-v { color: #34D399; }
+    .kpi-v.crit { color: var(--crit); }
+    .kpi-v.star { color: var(--star); }
+    .kpi-l { font-size: 10px; color: var(--muted); margin-top: 1px; }
+    .search-row { display: flex; gap: 7px; margin-bottom: 9px; }
+    input[type="text"], input[type="search"], textarea, select {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      border-radius: 11px; padding: 10px 11px; font-size: 16px; font-family: inherit; width: 100%;
+    }
+    select.sort-sel { width: 132px; flex-shrink: 0; font-size: 13px; padding: 8px; }
+    input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+    .chips {
+      display: flex; gap: 6px; overflow-x: auto; padding-bottom: 6px; margin-bottom: 6px;
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar { display: none; }
+    .chip {
+      flex-shrink: 0; border: 1px solid var(--border); background: var(--surface);
+      color: var(--text); border-radius: 999px; padding: 6px 11px;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .chip.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .t-list { display: flex; flex-direction: column; gap: 9px; }
+    .t-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-left: 4px solid var(--base);
+      border-radius: var(--radius); padding: 11px 12px; box-shadow: var(--shadow);
+    }
+    .t-card.p-crit { border-left-color: var(--crit); }
+    .t-card.p-high { border-left-color: var(--high); }
+    .t-card.p-med { border-left-color: var(--med); }
+    .t-card.watched { box-shadow: 0 0 0 1.5px var(--star), var(--shadow); }
+    .t-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px; }
+    .t-num {
+      background: var(--primary); color: #fff; font-weight: 800; font-size: 12px;
+      padding: 2px 7px; border-radius: 7px;
+    }
+    .badge {
+      font-size: 10.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px;
+      text-transform: uppercase; letter-spacing: 0.2px;
+    }
+    .b-crit { background: var(--crit-bg); color: var(--crit); }
+    .b-high { background: var(--high-bg); color: var(--high); }
+    .b-med { background: var(--med-bg); color: var(--med); }
+    .b-base { background: var(--base-bg); color: var(--base); }
+    .b-tag { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); text-transform: none; }
+    .b-score { margin-left: auto; font-size: 11px; font-weight: 800; color: var(--muted); }
+    .t-title { font-size: 14.5px; font-weight: 700; margin-bottom: 4px; cursor: pointer; }
+    .t-meta { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+    .t-meta strong { color: var(--text); font-weight: 600; }
+    .t-money {
+      display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px;
+      background: var(--surface-2); border-radius: 9px; padding: 6px 9px; margin: 6px 0;
+      font-size: 12.5px;
+    }
+    .t-sum { font-size: 15px; font-weight: 800; }
+    .disc-bad { color: var(--crit); font-weight: 700; }
+    .disc-ok { color: var(--accent); font-weight: 700; }
+    .t-reasons { font-size: 11.5px; color: var(--muted); margin-bottom: 7px; }
+    .t-reasons span { color: var(--high); font-weight: 600; }
+    .t-actions { display: flex; gap: 6px; }
+    .btn {
+      border: 0; border-radius: 10px; font-weight: 700; font-size: 13px;
+      padding: 9px 11px; cursor: pointer; font-family: inherit;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-accent { background: var(--accent); color: #fff; }
+    .btn-star { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); flex: 1; }
+    .btn-star.on { background: rgba(245, 158, 11, 0.18); border-color: var(--star); color: #B45309; }
+    [data-theme="dark"] .btn-star.on { color: #FCD34D; }
+    .btn-ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-danger { background: var(--crit-bg); color: var(--crit); border: 1px solid transparent; }
+    .btn-block { width: 100%; padding: 12px; font-size: 14.5px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 13px; margin-bottom: 10px; box-shadow: var(--shadow);
+    }
+    .card h3 { margin: 0 0 8px; font-size: 14.5px; font-weight: 800; }
+    .act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    /* Tab bar */
+    .tabbar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      background: var(--surface); border-top: 1px solid var(--border);
+      padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+      box-shadow: 0 -4px 16px rgba(0,0,0,0.08);
+    }
+    .tab-in { max-width: 700px; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+    .tab {
+      position: relative; background: transparent; border: 0; color: var(--muted);
+      padding: 6px 4px; border-radius: 10px; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 11px; font-weight: 600; font-family: inherit;
+    }
+    .tab .ti { font-size: 19px; line-height: 1; }
+    .tab.active { color: var(--primary); background: var(--surface-2); font-weight: 800; }
+    [data-theme="dark"] .tab.active { color: #34D399; }
+    .tab-badge {
+      position: absolute; top: 2px; right: 18%;
+      background: var(--star); color: #111; font-size: 10px; font-weight: 800;
+      min-width: 17px; height: 17px; border-radius: 99px;
+      display: flex; align-items: center; justify-content: center; padding: 0 4px;
+    }
+    /* Modal */
+    .modal-bg {
+      position: fixed; inset: 0; z-index: 50; background: rgba(5, 16, 18, 0.65);
+      display: flex; align-items: flex-end; justify-content: center; padding: 8px;
+    }
+    @media (min-width: 640px) { .modal-bg { align-items: center; } }
+    .modal {
+      background: var(--surface); color: var(--text); width: 100%; max-width: 600px;
+      max-height: 92vh; overflow-y: auto; border-radius: 18px; padding: 15px;
+      box-shadow: 0 12px 38px rgba(0,0,0,0.45);
+    }
+    .m-head { display: flex; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+    .m-head h2 { margin: 0; font-size: 16px; flex: 1; }
+    .kv-row { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; border-bottom: 1px dashed var(--border); font-size: 12.5px; }
+    .kv-row span:first-child { color: var(--muted); flex-shrink: 0; }
+    .kv-row span:last-child { text-align: right; font-weight: 600; word-break: break-word; }
+    .part-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+    .part-tbl th, .part-tbl td { border: 1px solid var(--border); padding: 5px 6px; text-align: left; }
+    .part-tbl th { background: var(--surface-2); font-size: 10.5px; }
+    .link-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin: 10px 0; }
+    a.link-btn {
+      text-decoration: none; text-align: center; padding: 9px 8px; border-radius: 10px;
+      background: var(--surface-2); color: var(--primary); border: 1px solid var(--border);
+      font-weight: 700; font-size: 12.5px;
+    }
+    [data-theme="dark"] a.link-btn { color: #6EE7B7; }
+    .chk-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+    .chk-tag {
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+      border-radius: 99px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+    }
+    .chk-tag.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .toast {
+      position: fixed; top: calc(64px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+      background: #07262A; color: #fff; padding: 9px 15px; border-radius: 99px;
+      font-size: 13px; font-weight: 700; z-index: 80; box-shadow: 0 6px 22px rgba(0,0,0,0.3);
+      max-width: 92vw; text-align: center;
+    }
+    .empty { text-align: center; padding: 28px 12px; color: var(--muted); font-size: 13.5px; }
+    .hid { display: none !important; }
+    .note-box { font-size: 11.5px; color: var(--muted); background: var(--surface-2); border-radius: 10px; padding: 9px; margin-top: 8px; }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="h-title">
+      <h1>📡 Радар-CV</h1>
+      <div id="hdrSub" class="h-sub">Чернівецька обл. · Завантаження зведення 17:00…</div>
+    </div>
+    <button id="btnReload" class="icon-btn" title="Оновити зріз">🔄</button>
+    <button id="btnTheme" class="icon-btn" title="Тема">🌙</button>
+  </header>
+
+  <main>
+    <!-- TAB 1: FEED -->
+    <section id="tabFeed">
+      <div class="kpi-grid">
+        <div class="kpi"><div id="kTotal" class="kpi-v">0</div><div class="kpi-l">Всього</div></div>
+        <div class="kpi"><div id="kCrit" class="kpi-v crit">0</div><div class="kpi-l">Критичних</div></div>
+        <div class="kpi"><div id="kWatch" class="kpi-v star">0</div><div class="kpi-l">На контролі</div></div>
+        <div class="kpi"><div id="kSum" class="kpi-v">0</div><div class="kpi-l">млн грн</div></div>
+      </div>
+
+      <div class="search-row">
+        <input id="qSearch" type="search" placeholder="Пошук: №, UA-, ЄДРПОУ, товар, місто…" />
+        <select id="qSort" class="sort-sel">
+          <option value="num">За № (17:00)</option>
+          <option value="score">Ризик-бал ↓</option>
+          <option value="sum">Сума ↓</option>
+          <option value="disc">Знижка ↑</option>
+        </select>
+      </div>
+
+      <div id="filterChips" class="chips"></div>
+      <div id="feedCount" style="font-size:11.5px;color:var(--muted);margin:0 2px 7px;"></div>
+      <div id="feedList" class="t-list"></div>
+    </section>
+
+    <!-- TAB 2: WATCHLIST -->
+    <section id="tabWatch" class="hid">
+      <div class="card">
+        <h3>⭐ На контролі (<span id="wCount">0</span>) · <span id="wSum">0 грн</span></h3>
+        <div class="act-grid">
+          <button id="btnBotNums" class="btn btn-accent">🤖 Номери для бота</button>
+          <button id="btnCopyTask" class="btn btn-primary">📋 Завдання в чат</button>
+          <button id="btnExpCsv" class="btn btn-ghost">📊 Експорт CSV</button>
+          <button id="btnExpJson" class="btn btn-ghost">💾 Експорт JSON</button>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);">
+          Кнопка <strong>«🤖 Номери для бота»</strong> копіює рядок на кшталт <code>1, 2, 3</code> — вставте його в ваш Telegram-бот, щоб відстежувати виплати Казначейства.
+        </div>
+      </div>
+      <div id="watchList" class="t-list"></div>
+      <div style="margin-top:10px;text-align:right;">
+        <button id="btnClearWatch" class="btn btn-danger hid">Очистити весь список контролю</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: SPD CHECK -->
+    <section id="tabSpd" class="hid">
+      <div class="card">
+        <h3>🏢 Швидка перевірка СПД (ЄДРПОУ / РНОКПП)</h3>
+        <div class="search-row" style="margin-bottom:8px;">
+          <input id="spdInput" type="text" inputmode="numeric" placeholder="Введіть 8 цифр ЄДРПОУ або 10 цифр РНОКПП" />
+          <button id="btnSpdGo" class="btn btn-primary" style="width:92px;flex-shrink:0;">Пошук</button>
+        </div>
+        <div id="spdResult"></div>
+      </div>
+      <div class="note-box">
+        Підказка: для повної довідки Word скопіюйте код кнопкою «Для бота» і вставте у розділ <strong>«Перевірка СПД»</strong> вашого Telegram-бота.
+      </div>
+    </section>
+
+    <!-- TAB 4: IMPORT & SETTINGS -->
+    <section id="tabImport" class="hid">
+      <div class="card">
+        <h3>📥 Імпорт щоденного звіту (17:00)</h3>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">
+          Підтримує файли з вашого бота та моніторингу: <code>tenders_*.json</code>, <code>top24*.jsonl</code>, <code>last_report_index.json</code>, <code>watchlist_*.json</code> або власну резервну копію. Дані зберігаються <strong>лише на iPhone</strong>.
+        </p>
+        <input id="importFile" type="file" accept=".json,.jsonl,.txt" class="hid" />
+        <div class="act-grid">
+          <button id="btnPickFile" class="btn btn-primary">📂 Завантажити файл</button>
+          <button id="btnFetchLatest" class="btn btn-accent">🌐 Оновити зі знімка</button>
+        </div>
+        <div id="impMeta" class="note-box"></div>
+      </div>
+
+      <div class="card">
+        <h3>⚙️ Керування даними</h3>
+        <div class="act-grid" style="margin-bottom:0;">
+          <button id="btnUnhide" class="btn btn-ghost">👁 Показати сховані (<span id="hidCnt">0</span>)</button>
+          <button id="btnBackupAll" class="btn btn-ghost">💾 Бекап контролю</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>📲 Встановлення на iPhone</h3>
+        <div style="font-size:12.5px;color:var(--muted);line-height:1.5;">
+          1. Відкрийте в <strong>Safari</strong>.<br/>
+          2. Натисніть <strong>Поділитися</strong> → <strong>На екран «Домой»</strong> → <strong>Додати</strong>.<br/>
+          3. Публічний знімок <code>data/latest.json</code> очищено від особистих телефонів та email-адрес (OPSEC). При локальному імпорті з файлу дані лишаються тільки в пам’яті iPhone.
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <nav class="tabbar">
+    <div class="tab-in">
+      <button class="tab active" data-tab="Feed"><span class="ti">📡</span>Стрічка</button>
+      <button class="tab" data-tab="Watch"><span class="ti">⭐</span>Контроль<span id="wBadge" class="tab-badge hid">0</span></button>
+      <button class="tab" data-tab="Spd"><span class="ti">🏢</span>СПД</button>
+      <button class="tab" data-tab="Import"><span class="ti">📥</span>Імпорт</button>
+    </div>
+  </nav>
+</div>
+
+<div id="modalBg" class="modal-bg hid"><div id="modalBox" class="modal"></div></div>
+<div id="toast" class="toast hid"></div>
+
+<script>
+(() => {
+  'use strict';
+  const LS_WATCH = 'radar_cv_watch_v1';
+  const LS_NOTES = 'radar_cv_notes_v1';
+  const LS_HIDE  = 'radar_cv_hide_v1';
+  const LS_DATA  = 'radar_cv_data_v1';
+  const LS_THEME = 'radar_cv_theme_v1';
+
+  const FILTERS = [
+    { id: 'all', label: 'Усі' },
+    { id: 'crit', label: '🔴 Критичні' },
+    { id: 'high', label: '🟠 Високі' },
+    { id: 'direct', label: 'Без торгів' },
+    { id: 'one', label: '1 учасник' },
+    { id: 'shared', label: 'Спільні контакти' },
+    { id: 'chg', label: 'Зміни / Скарги' },
+    { id: 'med', label: 'Медицина' },
+    { id: 'pkd', label: 'ПКД / Будівництво' },
+    { id: 'forest', label: 'Ліс' },
+    { id: 'fuel', label: 'Паливо / Дороги' },
+    { id: 'food', label: 'Харчування' },
+  ];
+  const CHECK_TAGS = ['Перевірити ціну', 'Запросити кошторис', 'АМКУ / змова', 'ДАСУ', 'Є-Data виплати', 'Пов’язаність / ФОП'];
+
+  let dataset = { date: '—', total: 0, items: [] };
+  let watchMap = {};   // tid -> saved item summary + savedAt
+  let notesMap = {};   // tid -> { text, tags: [] }
+  let hiddenSet = new Set();
+  let activeFilter = 'all';
+  let activeTab = 'Feed';
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s || '').replace(/[&<>"']/g, (m) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' })[m]);
+  const fmtUAH = (v) => {
+    const n = Number(v || 0);
+    if (!n) return '—';
+    return n.toLocaleString('uk-UA', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + ' грн';
+  };
+  const fmtMln = (v) => (Number(v || 0) / 1e6).toLocaleString('uk-UA', { maximumFractionDigits: 1 });
+  const isDirect = (m) => /без використ|звіт про договір/i.test(m || '');
+  const prozorroUrl = (id) => id && id.startsWith('UA-') ? `https://prozorro.gov.ua/tender/${id}` : 'https://prozorro.gov.ua/';
+
+  function loadJSON(key, def) {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : def; } catch { return def; }
+  }
+  function saveJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch { toast('Нестача місця у пам’яті браузера'); }
+  }
+  function toast(msg, ms = 2400) {
+    const t = $('toast'); t.textContent = msg; t.classList.remove('hid');
+    clearTimeout(toast._tm); toast._tm = setTimeout(() => t.classList.add('hid'), ms);
+  }
+  async function copy(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch {
+      const a = document.createElement('textarea'); a.value = text;
+      a.style.position = 'fixed'; a.style.left = '-9999px';
+      document.body.appendChild(a); a.select();
+      const ok = document.execCommand('copy'); a.remove(); return ok;
+    }
+  }
+  function downloadBlob(blob, filename) {
+    const u = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = u; a.download = filename;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(u), 3000);
+  }
+
+  function applyTheme(th) {
+    document.documentElement.setAttribute('data-theme', th);
+    $('btnTheme').textContent = th === 'dark' ? '☀️' : '🌙';
+    try { localStorage.setItem(LS_THEME, th); } catch {}
+  }
+
+  function itemAmount(it) { return Number(it.contract || it.award || it.exp || 0); }
+  function prioCls(p) {
+    const u = String(p || '').toUpperCase();
+    if (u.includes('КРИТ')) return ['p-crit', 'b-crit'];
+    if (u.includes('ВИС')) return ['p-high', 'b-high'];
+    if (u.includes('СЕР')) return ['p-med', 'b-med'];
+    return ['', 'b-base'];
+  }
+
+  function sectorMatch(it, kind) {
+    const blob = (toArr(it.sectors).join(' ') + ' ' + (it.title || '') + ' ' + (it.cpv || '')).toLowerCase();
+    if (kind === 'med') return /^33|мед|лікар|фарм|препарат|нсзу/.test(blob);
+    if (kind === 'pkd') return /^71|^45|пкд|проєкт|проект|коштор|будів|ремонт|реконструк/.test(blob);
+    if (kind === 'forest') return /^77|^03|ліс|дерев|дров/.test(blob);
+    if (kind === 'fuel') return /^091|палив|бензин|дизел|дорог|асфальт/.test(blob);
+    if (kind === 'food') return /^15|^55|харчуван|продукт|хліб|м’яс|молоч|сир|картоп/.test(blob);
+    return true;
+  }
+
+  function matchFilter(it) {
+    if (hiddenSet.has(it.id)) return false;
+    const f = activeFilter;
+    const pu = String(it.prio || '').toUpperCase();
+    if (f === 'crit') return pu.includes('КРИТ');
+    if (f === 'high') return pu.includes('ВИС');
+    if (f === 'direct') return isDirect(it.method);
+    if (f === 'one') return Number(it.bids || 0) === 1 || Number(it.uniqueParts || 0) === 1;
+    if (f === 'shared') return Number(it.sharedCount || 0) > 0 || (it.sharedContacts && it.sharedContacts.length > 0);
+    if (f === 'chg') return Number(it.changes || 0) > 0 || Number(it.complaints || 0) > 0;
+    if (['med', 'pkd', 'forest', 'fuel', 'food'].includes(f)) return sectorMatch(it, f);
+    return true;
+  }
+
+  function getFiltered() {
+    const q = $('qSearch').value.trim().toLowerCase();
+    let arr = (dataset.items || []).filter((it) => {
+      if (!matchFilter(it)) return false;
+      if (!q) return true;
+      const hay = `#${it.num} ${it.id} ${it.title} ${it.buyer} ${it.edrpou} ${it.winner} ${it.winnerId} ${it.loc} ${it.cpv} ${(it.reasons||[]).join(' ')}`.toLowerCase();
+      return hay.includes(q);
+    });
+    const sort = $('qSort').value;
+    if (sort === 'num') arr.sort((a, b) => (a.num || 9999) - (b.num || 9999));
+    else if (sort === 'score') arr.sort((a, b) => (b.score || 0) - (a.score || 0) || itemAmount(b) - itemAmount(a));
+    else if (sort === 'sum') arr.sort((a, b) => itemAmount(b) - itemAmount(a));
+    else if (sort === 'disc') arr.sort((a, b) => (a.discPct ?? 999) - (b.discPct ?? 999));
+    return arr;
+  }
+
+  function renderChips() {
+    $('filterChips').innerHTML = FILTERS.map((f) =>
+      `<button class="chip ${activeFilter === f.id ? 'active' : ''}" data-f="${f.id}">${f.label}</button>`
+    ).join('');
+    $('filterChips').querySelectorAll('.chip').forEach((b) => {
+      b.addEventListener('click', () => { activeFilter = b.dataset.f; renderChips(); renderFeed(); });
+    });
+  }
+
+  function renderCard(it, isWatchView = false) {
+    const [pc, bc] = prioCls(it.prio);
+    const watched = Boolean(watchMap[it.id]);
+    const amt = itemAmount(it);
+    const disc = (it.discPct !== null && it.discPct !== undefined && it.discPct !== '') ? Number(it.discPct) : null;
+    const discHtml = disc !== null
+      ? `<span class="${disc < 2 || disc > 40 ? 'disc-bad' : 'disc-ok'}">↓ ${disc.toFixed(1).replace('.', ',')}%</span>`
+      : `<span style="color:var(--muted);font-size:11.5px;">${isDirect(it.method) ? 'без торгів' : esc(it.stage || '')}</span>`;
+    const rList = (it.reasons || []).slice(0, 2);
+    const nObj = notesMap[it.id];
+    const hasNote = nObj && ((nObj.text || '').trim() || (nObj.tags || []).length);
+
+    return `
+      <div class="t-card ${pc} ${watched ? 'watched' : ''}" data-tid="${esc(it.id)}">
+        <div class="t-top">
+          <span class="t-num">№${it.num || '—'}</span>
+          <span class="badge ${bc}">${esc(it.prio || 'БАЗОВИЙ')}</span>
+          ${it.flag ? `<span class="badge b-tag">${esc(it.flag)}</span>` : ''}
+          ${Number(it.sharedCount || 0) > 0 || (it.sharedContacts && it.sharedContacts.length) ? '<span class="badge b-crit">⚠ Контакти</span>' : ''}
+          ${hasNote ? '<span class="badge b-med">📝 Нотатка</span>' : ''}
+          <span class="b-score">бал ${it.score || 0}</span>
+        </div>
+        <div class="t-title" data-act="open">${esc(it.title || it.id)}</div>
+        <div class="t-meta"><strong>Замовник:</strong> ${esc(it.buyer || '—')} ${it.edrpou ? `(${esc(it.edrpou)})` : ''}</div>
+        ${it.winner ? `<div class="t-meta"><strong>Переможець:</strong> ${esc(it.winner)} ${it.winnerId ? `(${esc(it.winnerId)})` : ''}</div>` : ''}
+        <div class="t-money">
+          <span class="t-sum">${fmtUAH(amt)}</span>
+          ${discHtml}
+        </div>
+        ${rList.length ? `<div class="t-reasons"><span>Ризик:</span> ${rList.map(esc).join(' · ')}</div>` : ''}
+        <div class="t-actions">
+          <button class="btn btn-star ${watched ? 'on' : ''}" data-act="watch">${watched ? '⭐ На контролі' : '☆ На контроль'}</button>
+          <button class="btn btn-ghost" data-act="open">Деталі</button>
+          ${!isWatchView ? `<button class="btn btn-ghost" data-act="hide" title="Сховати">✕</button>` : `<button class="btn btn-danger" data-act="watch" title="Прибрати">🗑</button>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function wireCards(container) {
+    container.querySelectorAll('.t-card').forEach((card) => {
+      const tid = card.dataset.tid;
+      const it = (dataset.items || []).find((x) => x.id === tid) || watchMap[tid];
+      if (!it) return;
+      card.querySelectorAll('[data-act="open"]').forEach((el) => el.addEventListener('click', () => openDetail(it)));
+      card.querySelectorAll('[data-act="watch"]').forEach((el) => el.addEventListener('click', () => toggleWatch(it)));
+      const hb = card.querySelector('[data-act="hide"]');
+      if (hb) hb.addEventListener('click', () => {
+        hiddenSet.add(tid);
+        saveJSON(LS_HIDE, Array.from(hiddenSet));
+        updateStats();
+        renderFeed();
+        toast('Приховано (можна повернути у «Імпорт»)');
+      });
+    });
+  }
+
+  function updateStats() {
+    const items = dataset.items || [];
+    const crits = items.filter((x) => String(x.prio || '').toUpperCase().includes('КРИТ')).length;
+    const totSum = items.reduce((s, x) => s + itemAmount(x), 0);
+    const wArr = Object.values(watchMap);
+    $('kTotal').textContent = items.length;
+    $('kCrit').textContent = crits;
+    $('kWatch').textContent = wArr.length;
+    $('kSum').textContent = fmtMln(totSum);
+    $('hdrSub').textContent = `Зріз ${dataset.date || '—'} · ${items.length} закупівель · 17:00`;
+    $('hidCnt').textContent = hiddenSet.size;
+
+    const badge = $('wBadge');
+    if (wArr.length > 0) { badge.textContent = wArr.length; badge.classList.remove('hid'); }
+    else badge.classList.add('hid');
+  }
+
+  function renderFeed() {
+    const arr = getFiltered();
+    $('feedCount').textContent = `Показано: ${arr.length} із ${(dataset.items || []).length} закупівель`;
+    const list = $('feedList');
+    if (!arr.length) {
+      list.innerHTML = '<div class="empty">За цим фільтром нічого не знайдено.</div>';
+      return;
+    }
+    list.innerHTML = arr.map((it) => renderCard(it, false)).join('');
+    wireCards(list);
+  }
+
+  function renderWatch() {
+    const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+    const sum = arr.reduce((s, x) => s + itemAmount(x), 0);
+    $('wCount').textContent = arr.length;
+    $('wSum').textContent = fmtUAH(sum);
+    $('btnClearWatch').classList.toggle('hid', !arr.length);
+    const list = $('watchList');
+    if (!arr.length) {
+      list.innerHTML = '<div class="empty">Список контролю порожній.<br/>Натисніть <strong>«☆ На контроль»</strong> на будь-якій закупівлі у стрічці.</div>';
+      return;
+    }
+    list.innerHTML = arr.map((it) => renderCard(it, true)).join('');
+    wireCards(list);
+  }
+
+  function toggleWatch(it) {
+    if (watchMap[it.id]) {
+      delete watchMap[it.id];
+      toast(`Прибрано №${it.num || ''} з контролю`);
+    } else {
+      watchMap[it.id] = { ...it, savedAt: new Date().toISOString(), reportDate: dataset.date || '' };
+      toast(`⭐ Додано №${it.num || ''} на контроль`);
+    }
+    saveJSON(LS_WATCH, watchMap);
+    updateStats();
+    if (activeTab === 'Feed') renderFeed();
+    if (activeTab === 'Watch') renderWatch();
+  }
+
+  function openDetail(it) {
+    const watched = Boolean(watchMap[it.id]);
+    const nObj = notesMap[it.id] || { text: '', tags: [] };
+    const codeW = String(it.winnerId || '');
+    const codeB = String(it.edrpou || '');
+    const ycUrl = (codeW.length === 8) ? `https://youcontrol.com.ua/catalog/company_details/${codeW}/` : '';
+    const clUrl = codeW ? `https://clarity-project.info/tenderer/${codeW}` : '';
+    const spUrl = codeB ? `https://spending.gov.ua/new/disposers/${codeB}` : '';
+    const parts = it.participants || [];
+    const partRows = parts.length ? `
+      <table class="part-tbl">
+        <tr><th>Учасник</th><th>Ціна</th><th>↓%</th><th>Статус</th></tr>
+        ${parts.map((p) => `<tr>
+          <td><strong>${esc(p.name || '')}</strong><br/><span style="color:var(--muted)">${esc(p.code || '')} ${esc(p.locality || '')}</span></td>
+          <td>${fmtUAH(p.price)}</td>
+          <td>${p.discount_pct != null ? Number(p.discount_pct).toFixed(1) + '%' : '—'}</td>
+          <td>${esc(p.status_ua || '')}</td>
+        </tr>`).join('')}
+      </table>
+    ` : '<div style="font-size:12px;color:var(--muted);">Дані про учасників відсутні у цьому знімку.</div>';
+
+    $('modalBox').innerHTML = `
+      <div class="m-head">
+        <h2>№${it.num || '—'} · ${esc(it.title || it.id)}</h2>
+        <button id="mClose" class="btn btn-ghost" style="padding:6px 10px;">✕</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+        <span class="badge ${prioCls(it.prio)[1]}">${esc(it.prio)}</span>
+        <span class="badge b-tag">Бал: ${it.score || 0}</span>
+        ${(it.sectors || []).map((s) => `<span class="badge b-tag">${esc(s)}</span>`).join('')}
+      </div>
+      <div class="kv-row"><span>ID Prozorro</span><span>${esc(it.id)}</span></div>
+      <div class="kv-row"><span>CPV / Метод</span><span>${esc(it.cpv || '—')} · ${esc(it.method || '—')}</span></div>
+      <div class="kv-row"><span>Етап</span><span>${esc(it.stage || '—')}</span></div>
+      <div class="kv-row"><span>Замовник</span><span>${esc(it.buyer || '—')} (${esc(codeB)})</span></div>
+      ${it.winner ? `<div class="kv-row"><span>Переможець</span><span>${esc(it.winner)} (${esc(codeW)})</span></div>` : ''}
+      <div class="kv-row"><span>Очікувана вартість</span><span>${fmtUAH(it.exp)}</span></div>
+      <div class="kv-row"><span>Договір / Перемога</span><span>${fmtUAH(it.contract || it.award)}</span></div>
+      <div class="kv-row"><span>Економія</span><span>${fmtUAH(it.discAmt)} ${it.discPct != null ? `(${Number(it.discPct).toFixed(2)}%)` : ''}</span></div>
+      <div class="kv-row"><span>Пропозицій / Змін / Скарг</span><span>${it.bids || 0} / ${it.changes || 0} / ${it.complaints || 0}</span></div>
+      ${(it.reasons || []).length ? `<div style="margin-top:9px;font-size:12.5px;"><strong>Причини ризику:</strong><ul style="margin:4px 0 6px;padding-left:18px;">${it.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
+
+      <div class="link-grid">
+        <a class="link-btn" target="_blank" rel="noopener" href="${esc(prozorroUrl(it.id))}">🔗 Prozorro</a>
+        ${clUrl ? `<a class="link-btn" target="_blank" rel="noopener" href="${esc(clUrl)}">🔍 Clarity СПД</a>` : ''}
+        ${ycUrl ? `<a class="link-btn" target="_blank" rel="noopener" href="${esc(ycUrl)}">🏢 YouControl</a>` : ''}
+        ${spUrl ? `<a class="link-btn" target="_blank" rel="noopener" href="${esc(spUrl)}">💰 Є-Data замовник</a>` : ''}
+      </div>
+
+      <div style="margin-top:8px;"><strong>Учасники (${parts.length}):</strong>${partRows}</div>
+
+      <div style="margin-top:12px;">
+        <strong>Чек-теги перевірки та нотатка:</strong>
+        <div id="mChkTags" class="chk-tags">
+          ${CHECK_TAGS.map((tg) => `<button type="button" class="chk-tag ${(nObj.tags || []).includes(tg) ? 'on' : ''}" data-tg="${esc(tg)}">${esc(tg)}</button>`).join('')}
+        </div>
+        <textarea id="mNote" style="min-height:76px;" placeholder="Ваші спостереження, на що звернути увагу…">${esc(nObj.text || '')}</textarea>
+      </div>
+
+      <div style="display:flex;gap:8px;margin-top:10px;">
+        <button id="mWatch" class="btn ${watched ? 'btn-star on' : 'btn-accent'}" style="flex:1;">${watched ? '⭐ Прибрати з контролю' : '☆ Поставити на контроль'}</button>
+        <button id="mSave" class="btn btn-primary" style="flex:1;">💾 Зберегти нотатку</button>
+      </div>
+    `;
+    $('modalBg').classList.remove('hid');
+    $('mClose').onclick = () => $('modalBg').classList.add('hid');
+    const selTags = new Set(nObj.tags || []);
+    $('modalBox').querySelectorAll('.chk-tag').forEach((b) => {
+      b.onclick = () => {
+        const tg = b.dataset.tg;
+        selTags.has(tg) ? selTags.delete(tg) : selTags.add(tg);
+        b.classList.toggle('on', selTags.has(tg));
+      };
+    });
+    $('mSave').onclick = () => {
+      notesMap[it.id] = { text: $('mNote').value.trim(), tags: Array.from(selTags) };
+      saveJSON(LS_NOTES, notesMap);
+      toast('✓ Нотатку збережено');
+      $('modalBg').classList.add('hid');
+      if (activeTab === 'Feed') renderFeed();
+      if (activeTab === 'Watch') renderWatch();
+    };
+    $('mWatch').onclick = () => {
+      toggleWatch(it);
+      $('modalBg').classList.add('hid');
+    };
+  }
+
+  function runSpdLookup() {
+    const raw = $('spdInput').value.replace(/\D+/g, '');
+    $('spdInput').value = raw;
+    if (raw.length < 8) { $('spdResult').innerHTML = '<div style="font-size:12.5px;color:var(--crit);">Введіть щонайменше 8 цифр ЄДРПОУ або 10 цифр РНОКПП.</div>'; return; }
+    const hits = (dataset.items || []).filter((it) =>
+      String(it.edrpou || '') === raw ||
+      String(it.winnerId || '') === raw ||
+      (it.participants || []).some((p) => String(p.code || '') === raw)
+    );
+    const yc = raw.length === 8 ? `<a class="link-btn" target="_blank" rel="noopener" href="https://youcontrol.com.ua/catalog/company_details/${raw}/">🏢 YouControl</a>` : '';
+    const cl = `<a class="link-btn" target="_blank" rel="noopener" href="https://clarity-project.info/tenderer/${raw}">🔍 Clarity Project</a>`;
+    const pz = `<a class="link-btn" target="_blank" rel="noopener" href="https://prozorro.gov.ua/search/tender?text=${raw}">🔗 Пошук Prozorro</a>`;
+    const sp = raw.length === 8 ? `<a class="link-btn" target="_blank" rel="noopener" href="https://spending.gov.ua/new/disposers/${raw}">💰 Є-Data (виплати)</a>` : '';
+
+    $('spdResult').innerHTML = `
+      <div style="margin:6px 0 8px;display:flex;gap:8px;align-items:center;">
+        <strong style="font-size:15px;">Код: ${raw}</strong>
+        <button id="btnCopySpd" class="btn btn-accent" style="padding:6px 10px;font-size:12px;">📋 Для бота</button>
+      </div>
+      <div class="link-grid">${cl}${yc}${pz}${sp}</div>
+      <div style="font-size:12.5px;font-weight:700;margin:8px 0 4px;">Згадки у поточному зрізі (${hits.length}):</div>
+      ${hits.length ? `<div class="t-list">${hits.map((h) => renderCard(h, false)).join('')}</div>` : '<div style="font-size:12px;color:var(--muted);">У зрізі за ' + esc(dataset.date) + ' не знайдено.</div>'}
+    `;
+    $('btnCopySpd').onclick = async () => { await copy(raw); toast(`Код ${raw} скопійовано для «Перевірка СПД»`); };
+    wireCards($('spdResult'));
+  }
+
+  function normalizeImported(text) {
+    const trimmed = text.trim();
+    if (!trimmed) throw new Error('Файл порожній');
+    let parsed;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      parsed = trimmed.split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l));
+    }
+    if (Array.isArray(parsed)) {
+      const items = parsed.map((x, i) => ({
+        ...x,
+        num: x.num || (i + 1),
+        id: x.id || x.tenderID || '',
+        edrpou: String(x.edrpou || x.payer_edrpou || ''),
+        winnerId: String(x.winnerId || x.recipient_edrpou || ''),
+        prio: x.prio || x.priority || 'БАЗОВИЙ',
+        url: x.url || prozorroUrl(x.id || x.tenderID || ''),
+      }));
+      return { date: new Date().toISOString().slice(0, 10), total: items.length, items };
+    }
+    if (parsed.items && Array.isArray(parsed.items)) {
+      return { date: parsed.date || new Date().toISOString().slice(0, 10), total: parsed.items.length, items: parsed.items };
+    }
+    if (parsed.items && typeof parsed.items === 'object') {
+      // last_report_index.json format from Telegram bot!
+      const items = Object.values(parsed.items).map((v) => ({
+        num: Number(v.num || 0),
+        id: v.tenderID || v.id || '',
+        title: v.title || '',
+        buyer: v.buyer || '',
+        edrpou: String(v.payer_edrpou || ''),
+        winner: v.winner || '',
+        winnerId: String(v.recipient_edrpou || ''),
+        contract: Number(v.amount || 0),
+        exp: Number(v.amount || 0),
+        prio: v.priority || 'БАЗОВИЙ',
+        score: String(v.priority || '').includes('КРИТ') ? 9 : 6,
+        url: v.url || prozorroUrl(v.tenderID || ''),
+        participants: [],
+        reasons: [],
+        sectors: [],
+      })).sort((a, b) => a.num - b.num);
+      return { date: parsed.date || new Date().toISOString().slice(0, 10), total: items.length, items };
+    }
+    throw new Error('Невідомий формат файлу');
+  }
+
+  async function fetchLatestSnapshot(notify = false) {
+    try {
+      const resp = await fetch(`./data/latest.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const obj = await resp.json();
+      if (obj && Array.isArray(obj.items)) {
+        dataset = obj;
+        saveJSON(LS_DATA, obj);
+        updateStats();
+        renderFeed();
+        updateImportMeta('Оновлено зі знімка GitHub Pages');
+        if (notify) toast(`✓ Завантажено ${obj.items.length} закупівель (${obj.date})`);
+        return true;
+      }
+    } catch (e) {
+      if (notify) toast('Не вдалося завантажити знімок (працюю офлайн)');
+    }
+    return false;
+  }
+
+  function updateImportMeta(srcLabel) {
+    $('impMeta').innerHTML = `<strong>Поточний зріз:</strong> ${esc(dataset.date || '—')} · ${dataset.items.length} закупівель<br/><strong>Джерело:</strong> ${esc(srcLabel)}`;
+  }
+
+  function switchTab(name) {
+    activeTab = name;
+    ['Feed', 'Watch', 'Spd', 'Import'].forEach((t) => {
+      $('tab' + t).classList.toggle('hid', t !== name);
+    });
+    document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    if (name === 'Feed') renderFeed();
+    if (name === 'Watch') renderWatch();
+    window.scrollTo({ top: 0 });
+  }
+
+  function initEvents() {
+    document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+    $('modalBg').addEventListener('click', (e) => { if (e.target === $('modalBg')) $('modalBg').classList.add('hid'); });
+    $('btnTheme').addEventListener('click', () => {
+      applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+    });
+    $('btnReload').addEventListener('click', () => fetchLatestSnapshot(true));
+    $('qSearch').addEventListener('input', renderFeed);
+    $('qSort').addEventListener('change', renderFeed);
+
+    $('btnBotNums').addEventListener('click', async () => {
+      const nums = Object.values(watchMap).map((x) => x.num).filter(Boolean).sort((a, b) => a - b);
+      if (!nums.length) return toast('Список контролю порожній');
+      const s = nums.join(', ');
+      await copy(s);
+      toast(`✓ Скопійовано: ${s} — вставте в Telegram-бот`);
+    });
+    $('btnCopyTask').addEventListener('click', async () => {
+      const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+      if (!arr.length) return toast('Список контролю порожній');
+      const lines = [`Проаналізуй поглиблено обрані закупівлі зі зведення (${dataset.date}):`, ''];
+      arr.forEach((it, i) => {
+        const n = notesMap[it.id];
+        lines.push(`${i + 1}. [№${it.num || '—'}] ${it.id} — ${it.title}`);
+        lines.push(`   Замовник: ${it.buyer} (${it.edrpou}) | Переможець: ${it.winner || '—'} (${it.winnerId || '—'})`);
+        lines.push(`   Сума: ${fmtUAH(itemAmount(it))} | Пріоритет: ${it.prio} (бал ${it.score || 0})`);
+        if ((it.reasons || []).length) lines.push(`   Ризики: ${it.reasons.join('; ')}`);
+        if (n && ((n.tags || []).length || n.text)) lines.push(`   Моя нотатка: ${[(n.tags || []).join(', '), n.text].filter(Boolean).join(' — ')}`);
+        lines.push(`   ${prozorroUrl(it.id)}`);
+      });
+      await copy(lines.join('\n'));
+      toast('✓ Завдання для чату скопійовано!');
+    });
+    $('btnExpCsv').addEventListener('click', () => {
+      const arr = Object.values(watchMap).sort((a, b) => (a.num || 9999) - (b.num || 9999));
+      if (!arr.length) return toast('Список контролю порожній');
+      const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [['№', 'ID Prozorro', 'Пріоритет', 'Бал', 'Замовник', 'ЄДРПОУ', 'Переможець', 'Код переможця', 'Сума грн', 'Знижка %', 'Предмет', 'Причини ризику', 'Нотатка', 'URL'].map(cell).join(';')];
+      arr.forEach((it) => {
+        const n = notesMap[it.id] || {};
+        rows.push([it.num, it.id, it.prio, it.score, it.buyer, it.edrpou, it.winner, it.winnerId, itemAmount(it), it.discPct ?? '', it.title, (it.reasons || []).join(' | '), [((n.tags || []).join(', ')), n.text].filter(Boolean).join(' — '), prozorroUrl(it.id)].map(cell).join(';'));
+      });
+      downloadBlob(new Blob(['\uFEFF' + rows.join('\n')], { type: 'text/csv;charset=utf-8' }), `kontrol_zakupivli_${dataset.date}.csv`);
+      toast('✓ CSV збережено (відкривається в Excel)');
+    });
+    $('btnExpJson').addEventListener('click', () => {
+      const arr = Object.values(watchMap);
+      if (!arr.length) return toast('Список контролю порожній');
+      downloadBlob(new Blob([JSON.stringify({ exported_at: new Date().toISOString(), date: dataset.date, watchlist: arr, notes: notesMap }, null, 2)], { type: 'application/json' }), `kontrol_zakupivli_${dataset.date}.json`);
+      toast('✓ JSON збережено');
+    });
+    $('btnClearWatch').addEventListener('click', () => {
+      if (!confirm('Очистити весь список «На контролі»?')) return;
+      watchMap = {}; saveJSON(LS_WATCH, watchMap); updateStats(); renderWatch(); toast('Список очищено');
+    });
+
+    $('btnSpdGo').addEventListener('click', runSpdLookup);
+    $('spdInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') runSpdLookup(); });
+
+    $('btnPickFile').addEventListener('click', () => $('importFile').click());
+    $('importFile').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      try {
+        const txt = await f.text();
+        const obj = normalizeImported(txt);
+        dataset = obj;
+        saveJSON(LS_DATA, obj);
+        updateStats();
+        updateImportMeta(`Локальний файл: ${f.name}`);
+        toast(`✓ Імпортовано ${obj.items.length} закупівель`);
+        switchTab('Feed');
+      } catch (err) {
+        toast('Помилка читання: ' + (err.message || err));
+      }
+      e.target.value = '';
+    });
+    $('btnFetchLatest').addEventListener('click', () => fetchLatestSnapshot(true));
+    $('btnUnhide').addEventListener('click', () => {
+      hiddenSet.clear(); saveJSON(LS_HIDE, []); updateStats(); renderFeed(); toast('Усі приховані повернуто');
+    });
+    $('btnBackupAll').addEventListener('click', () => {
+      downloadBlob(new Blob([JSON.stringify({ watchMap, notesMap, hidden: Array.from(hiddenSet) }, null, 2)], { type: 'application/json' }), `radar_cv_backup_${new Date().toISOString().slice(0, 10)}.json`);
+      toast('✓ Резервну копію збережено');
+    });
+  }
+
+  async function init() {
+    const savedTh = localStorage.getItem(LS_THEME);
+    applyTheme(savedTh || ((window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light'));
+
+    watchMap = loadJSON(LS_WATCH, {});
+    notesMap = loadJSON(LS_NOTES, {});
+    hiddenSet = new Set(loadJSON(LS_HIDE, []));
+    const cached = loadJSON(LS_DATA, null);
+    if (cached && Array.isArray(cached.items) && cached.items.length) {
+      dataset = cached;
+      updateImportMeta('Локальний кеш на iPhone');
+    }
+
+    renderChips();
+    initEvents();
+    updateStats();
+    renderFeed();
+
+    // Always try fresh latest.json from GitHub Pages in background
+    fetchLatestSnapshot(false);
+
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
